@@ -48,6 +48,15 @@ def _kel_rotation_depth(log) -> int:
     return inception + rotations
 
 
+def _query_flag(handler, name: str) -> bool:
+    return str(handler.get_query_argument(name, "") or "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
 class HasKELHandler(BaseHandler):
     async def get(self):
         public_key = self.get_query_argument("public_key")
@@ -77,9 +86,12 @@ class IdentityInceptionStatusHandler(BaseHandler):
             )
 
         public_key = str(public_key).strip()
+        onchain_only = _query_flag(self, "onchain_only")
         log = []
         try:
-            log = await KeyEventLog.build_from_public_key(public_key) or []
+            log = await KeyEventLog.build_from_public_key(
+                public_key, onchain_only=onchain_only
+            ) or []
         except Exception:
             log = []
 
@@ -142,7 +154,10 @@ class IdentityInceptionStatusHandler(BaseHandler):
 class KELHandler(BaseHandler):
     async def get(self):
         public_key = self.get_query_argument("public_key")
-        log = await KeyEventLog.build_from_public_key(public_key)
+        onchain_only = _query_flag(self, "onchain_only")
+        log = await KeyEventLog.build_from_public_key(
+            public_key, onchain_only=onchain_only
+        )
         outlog = []
         for x in log:
             y = x.to_dict()
