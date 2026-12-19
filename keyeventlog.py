@@ -1,6 +1,7 @@
 import time
 
 from yadacoin.core.identityannouncement import IdentityAnnouncement
+from yadacoin.core.dualrotation import document_kel_field
 from yadacoin.core.keyeventlog import KeyEventLog
 from yadacoin.core.transaction import Transaction
 from yadacoin.http.base import BaseHandler
@@ -9,24 +10,24 @@ from yadacoin.http.base import BaseHandler
 def _kel_entry_prev(x) -> str:
     """prev_public_key_hash from a Transaction, KeyEvent wrapper, or dict."""
     if isinstance(x, dict):
-        return x.get("prev_public_key_hash") or ""
+        return document_kel_field(x, "prev_public_key_hash") or ""
     try:
         wrapped = getattr(x, "txn", None)
         if wrapped is not None:
-            prev = getattr(wrapped, "prev_public_key_hash", None) or ""
+            prev = document_kel_field(wrapped, "prev_public_key_hash") or ""
             if prev:
                 return prev
     except Exception:
         pass
     try:
-        prev = getattr(x, "prev_public_key_hash", None) or ""
+        prev = document_kel_field(x, "prev_public_key_hash") or ""
         if prev:
             return prev
     except Exception:
         pass
     if hasattr(x, "to_dict"):
         try:
-            return (x.to_dict() or {}).get("prev_public_key_hash") or ""
+            return document_kel_field(x.to_dict() or {}, "prev_public_key_hash") or ""
         except Exception:
             return ""
     return ""
@@ -183,14 +184,33 @@ class KELReportsHandler(BaseHandler):
         elif date_preset == "month":
             from_date = time.time() - (60 * 60 * 24 * 31)
 
-        query = {"public_key_hash": {"$ne": "", "$exists": True}}
+        pkh_ok = {"$ne": "", "$exists": True}
+        query = {
+            "$or": [
+                {"rotations.0.public_key_hash": pkh_ok},
+                {"public_key_hash": pkh_ok},
+            ]
+        }
         query2 = {
             "transactions.time": {"$gte": int(from_date), "$lte": int(to_date)},
-            "transactions.public_key_hash": {"$ne": "", "$exists": True},
+            "$or": [
+                {"transactions.rotations.0.public_key_hash": pkh_ok},
+                {"transactions.public_key_hash": pkh_ok},
+            ],
         }
 
         if report_type == "new":
-            query2["transactions.prev_public_key_hash"] = ""
+            query2 = {
+                "$and": [
+                    query2,
+                    {
+                        "$or": [
+                            {"transactions.rotations.0.prev_public_key_hash": ""},
+                            {"transactions.prev_public_key_hash": ""},
+                        ]
+                    },
+                ]
+            }
 
         result = await self.config.mongo.async_db.blocks.aggregate(
             [
